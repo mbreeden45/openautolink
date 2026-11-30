@@ -77,15 +77,48 @@ class Cpc200VideoAndTouchTest {
     }
 
     @Test
-    fun cachedSpsPpsIsPrependedToBareIdr() {
+    fun cachedSpsPpsIsPrependedToBareIdrWithoutReconfigureFlag() {
         val a = adapter()
         a.onVideo(v(sps + pps + idr, 0)); now += 33
-        val r = a.onVideo(v(idr, 33))
-        val f = r.frame!!
-        assertTrue(f.isCodecConfig && f.isKeyframe)
+        val f = a.onVideo(v(idr, 33)).frame!!
+        assertTrue(f.isKeyframe)
+        // Same config as already given to the decoder: in-band only, no CODEC_CONFIG flag,
+        // so a decoder that is still starting is not torn down (the post-connect flicker).
+        assertFalse(f.isCodecConfig)
         assertArrayEquals(sps + pps + idr, f.data)
+        assertEquals(1, a.configFlagsSuppressed)
         assertNotNull(a.cachedConfigFor(2400, 960))
         assertNull(a.cachedConfigFor(1920, 720))
+    }
+
+    @Test
+    fun repeatedKeyframesRightAfterConnectFlagConfigOnlyOnce() {
+        val a = adapter()
+        val flagged = (0 until 4).count {
+            now += 100
+            a.onVideo(v(sps + pps + idr, now)).frame!!.isCodecConfig
+        }
+        assertEquals(1, flagged)
+    }
+
+    @Test
+    fun changedSpsOrForcedConfigIsFlaggedAgain() {
+        val a = adapter()
+        a.onVideo(v(sps + pps + idr, 0)); now += 33
+        val sps2 = byteArrayOf(0, 0, 0, 1, 0x67, 0x64, 0x00, 0x33)
+        assertTrue(a.onVideo(v(sps2 + pps + idr, 33)).frame!!.isCodecConfig)
+        now += 33
+        assertFalse(a.onVideo(v(idr, 66)).frame!!.isCodecConfig)
+        a.forceConfigOnNextIdr()
+        now += 33
+        assertTrue(a.onVideo(v(idr, 99)).frame!!.isCodecConfig)
+    }
+
+    @Test
+    fun repeatedConfigOnlyUnitIsDropped() {
+        val a = adapter()
+        a.onVideo(v(sps + pps + idr, 0)); now += 33
+        assertNull(a.onVideo(v(sps + pps, 33)).frame)
     }
 
     @Test

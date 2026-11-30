@@ -22,6 +22,9 @@ object Cpc200Log {
     /** Bumps on every new line; the UI collects this and calls [snapshot]. */
     val version: StateFlow<Long> = _version.asStateFlow()
 
+    /** Receives each full timestamped line (the on-device log file). Must not throw or block. */
+    @Volatile var lineSink: ((String) -> Unit)? = null
+
     /** Extra destination (logcat, DiagnosticLog). Must not throw. */
     @Volatile var sink: ((String) -> Unit)? = null
 
@@ -35,6 +38,7 @@ object Cpc200Log {
             lines.addLast(line)
         }
         _version.value = _version.value + 1
+        runCatching { lineSink?.invoke(line) }
         runCatching { sink?.invoke(message) }
     }
 

@@ -37,6 +37,10 @@ class Cpc200AudioEngine(
     private val focusRequests = HashMap<FocusChannel, AudioFocusRequest>()
 
     val micPermissionGranted: Boolean get() = mic.hasPermission()
+    val micDecodeType: Int? get() = synchronized(lock) { controller.currentMicDecodeType }
+    val focusHeld: Set<FocusChannel> get() = synchronized(lock) { controller.heldFocus }
+    val activePurposes: Set<AudioPurpose> get() = player.stats.value.activePurposes
+    val underruns: Map<AudioPurpose, Long> get() = player.stats.value.underruns
 
     fun onAudio(m: Cpc200Message.Audio) = run(synchronized(lock) { controller.onAudio(m) })
 

@@ -26,6 +26,7 @@ import com.openautolink.app.audio.cpc200.Cpc200AudioStream
 import com.openautolink.app.audio.cpc200.Cpc200MediaSession
 import com.openautolink.app.diagnostics.DiagnosticLog
 import com.openautolink.app.diagnostics.cpc200.Cpc200Log
+import com.openautolink.app.diagnostics.cpc200.Cpc200LogFile
 import com.openautolink.app.transport.cpc200.Cpc200AdapterDriver
 import com.openautolink.app.transport.cpc200.Cpc200Command
 import com.openautolink.app.transport.cpc200.Cpc200Config
@@ -50,6 +51,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -79,6 +82,7 @@ object Cpc200Session {
     private const val ATTACH_DEBOUNCE_MS = 300L
 
     private lateinit var appContext: Context
+    private var logFile: Cpc200LogFile? = null
     private lateinit var usbManager: UsbManager
     private lateinit var permission: Cpc200UsbPermission
     private val initialized = AtomicBoolean(false)
@@ -132,6 +136,10 @@ object Cpc200Session {
         if (!initialized.compareAndSet(false, true)) return
         appContext = context.applicationContext
         usbManager = appContext.getSystemService(Context.USB_SERVICE) as UsbManager
+        // On-device log file first, so every line of this run is kept (previous run is preserved).
+        logFile = runCatching { Cpc200LogFile(appContext.filesDir).also { it.startRun() } }.getOrNull()
+        Cpc200Log.lineSink = logFile?.let { f -> { line: String -> f.append(line) } }
+        installCrashRecorder()
         Cpc200Log.sink = { msg ->
             Log.i(TAG, msg)
             DiagnosticLog.i("cpc200", msg)
@@ -162,6 +170,17 @@ object Cpc200Session {
         )
         startFeedThread()
         scope.launch { decoder.needsKeyframe.collect { if (it) requestKeyframe("decoder needs keyframe") } }
+        // Flicker instrumentation: every phase change (status card shown/hidden) and codec reset.
+        scope.launch { status.map { it.phase }.distinctUntilChanged().collect { log("[UI] phase -> $it") } }
+        scope.launch {
+            var lastResets = 0
+            decoder.stats.collect { st ->
+                if (st.codecResets > lastResets) {
+                    log("[VIDEO] codec reset #${st.codecResets} (state=${decoder.decoderState.value}, decoded=${st.framesDecoded}, dropped=${st.framesDropped})")
+                }
+                lastResets = st.codecResets
+            }
+        }
         scope.launch {
             var last: Any? = null
             decoder.decoderState.collect { s -> if (s != last) { log("[VIDEO] decoder state -> $s"); last = s } }
@@ -424,6 +443,7 @@ object Cpc200Session {
         val now = SystemClock.uptimeMillis()
         if (lastVideoMs == 0L) {
             log("[VIDEO] first frame into decoder ${f.width}x${f.height} ${f.data.size}B flags=0x${f.flags.toString(16)}")
+            startStartupTimeline()
             setStatus(Cpc200Phase.STREAMING, "CarPlay")
             supervisor.onHealthy()
         }
@@ -444,6 +464,7 @@ object Cpc200Session {
                         decoderResetPending = false
                         log("[VIDEO] decoder reset for resolution change -> ${f.width}x${f.height}")
                         decoder.release()
+                        videoAdapter.forceConfigOnNextIdr()
                     }
                     decoder.onFrame(f)
                 } catch (t: Throwable) {
@@ -476,6 +497,68 @@ object Cpc200Session {
         lastFrameCmdMs = SystemClock.uptimeMillis()
         val ok = d.sendCommand(Cpc200Command.FRAME)
         log("[VIDEO] keyframe request ($reason) -> ${if (ok) "sent" else "FAILED"}")
+    }
+
+    // ------------------------------------------------------------------ diagnostics
+
+    private var timelineJob: Job? = null
+
+    /** Snapshot video health at +1, +3, +10 and +30 s after the first frame: where flicker shows. */
+    private fun startStartupTimeline() {
+        timelineJob?.cancel()
+        val t0 = SystemClock.uptimeMillis()
+        timelineJob = scope.launch {
+            for (at in longArrayOf(1_000, 3_000, 10_000, 30_000)) {
+                delay((t0 + at - SystemClock.uptimeMillis()).coerceAtLeast(0))
+                val st = decoder.stats.value
+                log("[VIDEO] t+${at / 1000}s fps=${"%.1f".format(st.fps)} decoded=${st.framesDecoded} dropped=${st.framesDropped} " +
+                    "resets=${st.codecResets} gaps>50ms=${videoAdapter.gapDrops} maxGap=${videoAdapter.maxGapMs}ms " +
+                    "kfReq=${videoAdapter.keyframeRequests} cfgSuppressed=${videoAdapter.configFlagsSuppressed} pts=${videoAdapter.ptsSource} " +
+                    "state=${decoder.decoderState.value}")
+            }
+        }
+    }
+
+    private fun installCrashRecorder() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                val trace = e.stackTrace.take(12).joinToString(" | ")
+                logFile?.appendNow("${java.time.LocalTime.now()} [CRASH] thread=${t.name} ${e.javaClass.name}: ${e.message} at $trace")
+            }
+            previous?.uncaughtException(t, e)
+        }
+    }
+
+    /** The previous run's log (survives restarts/crashes/power cuts). */
+    fun previousRunLog(): List<String> = logFile?.readPrevious() ?: emptyList()
+
+    /** Live numbers for the diagnostics screen. */
+    fun statsSnapshot(): List<Pair<String, String>> {
+        val d = driver
+        val st = decoder.stats.value
+        val s = _status.value
+        val now = SystemClock.uptimeMillis()
+        return buildList {
+            add("Phase" to s.phase.name)
+            add("USB" to (link?.path ?: "-"))
+            add("Phone" to (s.phone ?: "-"))
+            add("Heartbeats" to (d?.heartbeatsSent?.get()?.toString() ?: "-"))
+            add("Last RX" to (d?.lastRxMs?.get()?.takeIf { it > 0 }?.let { "${now - it} ms ago" } ?: "-"))
+            add("RX" to (d?.let { "${it.framesReceived.get()} frames / ${it.bytesReceived.get() / 1024} KB" } ?: "-"))
+            add("Video" to "${st.width}x${st.height} ${"%.1f".format(st.fps)} fps ${st.decoderName.ifEmpty { "-" }}")
+            add("Decoded/dropped" to "${st.framesDecoded} / ${st.framesDropped}  resets=${st.codecResets}")
+            add("Gaps" to ">50ms=${videoAdapter.gapDrops} max=${videoAdapter.maxGapMs}ms kfReq=${videoAdapter.keyframeRequests}")
+            add("PTS" to videoAdapter.ptsSource)
+            if (::audio.isInitialized) {
+                add("Audio" to audio.activePurposes.joinToString().ifEmpty { "idle" })
+                add("Focus" to audio.focusHeld.joinToString().ifEmpty { "none" })
+                add("Mic" to (audio.micDecodeType?.let { "on decodeType=$it" } ?: if (audio.micPermissionGranted) "off" else "NO PERMISSION"))
+                audio.underruns.takeIf { it.isNotEmpty() }?.let { add("Underruns" to it.entries.joinToString { (k, v) -> "$k=$v" }) }
+            }
+            add("Media" to if (Cpc200MediaSession.playing) "playing" else "paused")
+            add("Retries" to supervisor.attemptCount.toString())
+        }
     }
 
     // ------------------------------------------------------------------ surface + touch (main thread)

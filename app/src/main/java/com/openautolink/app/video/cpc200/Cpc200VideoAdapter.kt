@@ -74,6 +74,16 @@ class Cpc200VideoAdapter(
     )
 
     private val spsPpsByResolution = HashMap<String, ByteArray>()
+    /**
+     * The SPS/PPS last handed to the decoder flagged as CODEC_CONFIG. OAL's MediaCodecDecoder
+     * reconfigures (releases + recreates the codec) on a CODEC_CONFIG frame unless it is already
+     * DECODING. Several keyframe requests land in the first second after connect, so flagging
+     * every IDR as config could tear the codec down mid-start: a visible black flicker. Only a
+     * CHANGED config (or the first, or after [reset]/[forceConfigOnNextIdr]) is flagged; the SPS/PPS
+     * bytes still travel in-band in front of every IDR, which the decoder accepts.
+     */
+    private var lastFlaggedConfig: ByteArray? = null
+    var configFlagsSuppressed = 0L; private set
     private var width = 0
     private var height = 0
     private var lastHeaderPts = -1L
@@ -101,6 +111,7 @@ class Cpc200VideoAdapter(
         headerStrikes = 0; headerPtsTrusted = true
         awaitingIdr = true; awaitingReason = reason
         framesIn = 0; framesOut = 0; framesDroppedAwaitingIdr = 0; gapDrops = 0; maxGapMs = 0
+        lastFlaggedConfig = null; configFlagsSuppressed = 0
         log("[VIDEO] adapter reset ($reason)")
     }
 
@@ -114,6 +125,11 @@ class Cpc200VideoAdapter(
 
     fun cachedConfigFor(w: Int, h: Int): ByteArray? = spsPpsByResolution["${w}x$h"]
 
+    /** The decoder was released (e.g. resolution change): the next IDR must carry the config flag. */
+    fun forceConfigOnNextIdr() {
+        lastFlaggedConfig = null
+    }
+
     fun onVideo(v: Cpc200Message.Video): Result {
         val now = nowMs()
         framesIn++
@@ -125,6 +141,7 @@ class Cpc200VideoAdapter(
             if (width != 0) {
                 log("[VIDEO] resolution change ${width}x$height -> ${v.width}x${v.height}")
                 resolutionChanged = true
+                lastFlaggedConfig = null
                 awaitingIdr = true
                 awaitingReason = "resolution change"
             } else {
@@ -188,21 +205,29 @@ class Cpc200VideoAdapter(
         var flags = 0
         if (hasIdr) {
             flags = flags or VideoFrame.FLAG_KEYFRAME
-            if (!hasSps) {
-                val cached = spsPpsByResolution[key]
-                if (cached != null) {
-                    data = cached + data
-                    flags = flags or VideoFrame.FLAG_CODEC_CONFIG
-                }
-            } else {
+            val config = spsPpsByResolution[key]
+            if (!hasSps && config != null) data = config + data
+            if (config != null && (lastFlaggedConfig == null || !lastFlaggedConfig.contentEquals(config))) {
                 flags = flags or VideoFrame.FLAG_CODEC_CONFIG
+                if (lastFlaggedConfig != null) log("[VIDEO] SPS/PPS changed for $key - decoder will reconfigure")
+                lastFlaggedConfig = config
+            } else if (config != null) {
+                configFlagsSuppressed++
             }
             if (awaitingIdr) {
                 log("[VIDEO] IDR received (${data.size} B) - resuming after: $awaitingReason")
                 awaitingIdr = false
             }
         } else if (hasSps) {
-            flags = flags or VideoFrame.FLAG_CODEC_CONFIG
+            val config = spsPpsByResolution[key]
+            if (config != null && (lastFlaggedConfig == null || !lastFlaggedConfig.contentEquals(config))) {
+                flags = flags or VideoFrame.FLAG_CODEC_CONFIG
+                lastFlaggedConfig = config
+            } else {
+                // Repeated config-only access unit: nothing new for the decoder.
+                configFlagsSuppressed++
+                return Result(null, requestKeyframe, resolutionChanged, gap)
+            }
         } else if (awaitingIdr) {
             framesDroppedAwaitingIdr++
             if (shouldRequestKeyframe(now)) requestKeyframe = true

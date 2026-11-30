@@ -156,6 +156,50 @@ the iPhone is also paired to the car's Bluetooth and the car took the call.
 **M. Switch the car to FM radio while CarPlay music plays:** `[FOCUS] MEDIA change=LOSS`,
 `[FOCUS] MEDIA lost permanently - pausing the phone`, `[CMD] to dongle PAUSE -> sent`.
 
-## Not yet done (Milestone 3)
+## Milestone 3: wired-first, flicker, diagnostics
 
-Wired-first handling, flicker fixes and the full diagnostics screen.
+**Wired vs wireless.** The app cannot choose. The dongle picks the link to the iPhone, and the
+host protocol has no "prefer wired" command. What the app does:
+- logs `[PLUGGED] … wifi=… transport=wired|wireless|unknown rawLen=… raw=…` on every connect,
+  and shows the transport on the status card and under **Phone** on the diagnostics screen;
+- keeps both kinds of session the same everywhere else, so wired needs no special path.
+
+If your CCPA has a phone-side USB port and the dongle supports wired CarPlay, plugging the
+iPhone into it is all it takes. The log line confirms it (`wifi=0`). If it always reports
+wireless, this unit is wireless-only.
+
+**Flicker fix (likely cause, not yet verified in the car).** In the first second after connect,
+several keyframe requests return several IDRs. Each was flagged `CODEC_CONFIG`, and OAL's decoder
+rebuilds the codec on a config frame unless it is already DECODING. That is a black flash. Now only
+a *changed* SPS/PPS (or the first one, or after a decoder reset) is flagged; the bytes still go
+in-band in front of every IDR. A repeated config-only unit is dropped.
+
+**Flicker instrumentation:**
+- `[UI] phase -> …`: every time the status card appears or disappears
+- `[VIDEO] codec reset #n (state=…)`: every decoder rebuild
+- `[VIDEO] decoder state -> …`, `[SURFACE] created/changed/destroyed`, frame gaps
+- `[VIDEO] t+1s / t+3s / t+10s / t+30s fps=… decoded=… dropped=… resets=… gaps>50ms=… cfgSuppressed=…`
+
+A clean start shows `resets=0` at every checkpoint and `cfgSuppressed` ≥ 1.
+
+**Diagnostics screen** (top-right **Diagnostics** button):
+- live numbers: phase, USB path, phone and transport, heartbeats, last-RX age, video size/fps/decoder,
+  decoded/dropped/resets, gaps, PTS source, active audio, held focus, mic state, underruns, retries
+- filter chips: All, USB, Permission, PLUGGED, Video, Audio, Mic, Supervisor
+- **This run / Previous run**: the log is also written to the app's private storage
+  (`cpc200-log.txt`, 2 MB rotating), so the previous drive's log survives an app restart, a crash
+  (`[CRASH]` line) or the car cutting power. Nothing leaves the car.
+
+### Milestone 3 in-car checklist
+
+**N. Flicker:** from a cold start, watch the first 30 s of video. Open **Diagnostics → Video** and
+photograph the four `[VIDEO] t+…` lines plus any `codec reset` line.
+
+**O. Reverse camera ×3:** each time expect `[SURFACE] destroyed` → `[SURFACE] created` →
+`keyframe request (surface created)` and no `codec reset`. The picture is back within about a second.
+
+**P. Previous run:** turn the car off and on, open **Diagnostics → Previous run**, and confirm the
+last drive's lines are there.
+
+**Q. Wired (only if the dongle has a phone port):** plug the iPhone into the dongle with a cable,
+restart the car, and photograph the `[PLUGGED]` line.
