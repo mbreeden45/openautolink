@@ -67,6 +67,10 @@ fun Cpc200Screen() {
                     .background(Color(0xCC000000)),
             )
         }
+        if (status.micActive) {
+            Text("● MIC", color = Color(0xFFFF5252), fontSize = 18.sp,
+                modifier = Modifier.align(Alignment.TopStart).padding(12.dp).background(Color(0x99000000)).padding(6.dp))
+        }
         Button(
             onClick = { showLog = !showLog },
             modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),

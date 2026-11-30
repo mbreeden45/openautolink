@@ -20,6 +20,10 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import androidx.core.content.ContextCompat
+import com.openautolink.app.audio.cpc200.Cpc200AudioCommand
+import com.openautolink.app.audio.cpc200.Cpc200AudioEngine
+import com.openautolink.app.audio.cpc200.Cpc200AudioStream
+import com.openautolink.app.audio.cpc200.Cpc200MediaSession
 import com.openautolink.app.diagnostics.DiagnosticLog
 import com.openautolink.app.diagnostics.cpc200.Cpc200Log
 import com.openautolink.app.transport.cpc200.Cpc200AdapterDriver
@@ -64,6 +68,7 @@ data class Cpc200Status(
     val permissionHint: String? = null,
     val videoWidth: Int = 0,
     val videoHeight: Int = 0,
+    val micActive: Boolean = false,
 )
 
 @SuppressLint("StaticFieldLeak") // holds the Application context only
@@ -103,6 +108,9 @@ object Cpc200Session {
     private val feedQueue = ArrayBlockingQueue<VideoFrame>(FEED_QUEUE)
     @Volatile private var decoderResetPending = false
 
+    /** Media audio, per-stream focus and the mic uplink (Milestone 2). */
+    private lateinit var audio: Cpc200AudioEngine
+
     @Volatile private var link: Cpc200UsbLink? = null
     @Volatile private var driver: Cpc200AdapterDriver? = null
     @Volatile private var lastVideoMs = 0L
@@ -136,6 +144,21 @@ object Cpc200Session {
                 addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
             },
             ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        audio = Cpc200AudioEngine(
+            context = appContext,
+            log = ::log,
+            sendCommand = { cmd ->
+                val ok = driver?.sendCommand(cmd) ?: false
+                log("[CMD] to dongle ${cmd.name} -> ${if (ok) "sent" else "no link"}")
+            },
+            sendMic = { pcm, decodeType -> driver?.send(Cpc200Serializer.micAudio(pcm, decodeType)) },
+            onMicActive = { active -> _status.update { it.copy(micActive = active) } },
+        )
+        Cpc200MediaSession.init(
+            appContext, ::log,
+            sendCommand = { cmd -> driver?.sendCommand(cmd) },
+            onUserPlay = { audio.onUserPlay() },
         )
         startFeedThread()
         scope.launch { decoder.needsKeyframe.collect { if (it) requestKeyframe("decoder needs keyframe") } }
@@ -330,6 +353,8 @@ object Cpc200Session {
     }
 
     private fun teardownSession() {
+        if (::audio.isInitialized) audio.reset()
+        Cpc200MediaSession.setPlaying(false)
         keyframeIntervalJob?.cancel()
         keyframeIntervalJob = null
         driver?.stop()
@@ -366,15 +391,24 @@ object Cpc200Session {
                 _status.update { it.copy(phase = Cpc200Phase.WAITING_PHONE, detail = "iPhone disconnected from the dongle. Waiting for it to reconnect.", phone = null) }
             }
             is Cpc200Message.Opened -> log("[PROTO] OPEN ack ${m.width}x${m.height}@${m.fps} format=${m.format} packetMax=${m.packetMax} iBox=${m.iBox} phoneMode=${m.phoneMode}")
-            is Cpc200Message.Command -> log("[CMD] from dongle ${m.command}(${m.id})")
+            is Cpc200Message.Command -> {
+                log("[CMD] from dongle ${m.command}(${m.id})")
+                audio.onCommand(m.command)
+            }
             is Cpc200Message.Phase -> log("[PROTO] phase=${m.phase}")
             is Cpc200Message.Text -> log("[BOX] ${m.type}: ${m.text}")
             is Cpc200Message.Audio -> {
-                // Media audio and mic arrive in Milestone 2. Log each stream kind once.
-                val key = "audio:${m.audioType}:${m.decodeType}:${m.audioCommand != null}"
-                if (loggedOnce.add(key)) {
-                    log("[AUDIO] not played in M1: audioType=${m.audioType} decodeType=${m.decodeType} cmd=${m.audioCommand} pcm=${m.pcm?.size ?: 0}B")
+                audio.onAudio(m)
+                when {
+                    m.audioCommand == Cpc200AudioCommand.MEDIA_START -> Cpc200MediaSession.setPlaying(true)
+                    m.audioCommand == Cpc200AudioCommand.MEDIA_STOP -> Cpc200MediaSession.setPlaying(false)
+                    m.pcm != null && m.audioType == Cpc200AudioStream.MEDIA -> Cpc200MediaSession.setPlaying(true)
                 }
+            }
+            is Cpc200Message.MediaData -> when {
+                m.albumCover != null -> Cpc200MediaSession.onAlbumCover(m.albumCover)
+                m.fields.isNotEmpty() -> Cpc200MediaSession.onNowPlaying(m.fields)
+                else -> {}
             }
             is Cpc200Message.Other -> if (loggedOnce.add("other:${m.typeId}")) {
                 log("[PROTO] unhandled type=0x${m.typeId.toString(16)} (${m.type}) len=${m.payloadSize}")

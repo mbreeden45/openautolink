@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Foreground service that keeps the CPC200 session's process alive while the screen is covered
-// (reverse camera, GM overlays, another app). M1 runs as connectedDevice; Milestone 2 adds the
-// microphone type when the mic uplink starts.
+// (reverse camera, GM overlays, another app). Types: connectedDevice + mediaPlayback, plus
+// microphone once RECORD_AUDIO is granted (needed for the mic uplink while not in front).
 package com.openautolink.app.session.cpc200
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,6 +13,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import androidx.core.content.ContextCompat
@@ -52,11 +54,18 @@ class Cpc200ConnectionService : Service() {
             .setContentIntent(open)
             .setOngoing(true)
             .build()
+        // Microphone type only once RECORD_AUDIO is granted. It must be (re)started while the
+        // activity is visible, or Android silences capture for a background app.
+        val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        if (micGranted) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         try {
-            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-            Cpc200Session.log("[SERVICE] foreground (connectedDevice)")
+            startForeground(NOTIFICATION_ID, n, types)
+            Cpc200Session.log("[SERVICE] foreground connectedDevice|mediaPlayback${if (micGranted) "|microphone" else " (no microphone: permission not granted yet)"}")
         } catch (t: Throwable) {
-            Cpc200Session.log("[SERVICE] startForeground failed ${t.javaClass.simpleName}: ${t.message}")
+            Cpc200Session.log("[SERVICE] startForeground($types) failed ${t.javaClass.simpleName}: ${t.message} - retrying as connectedDevice")
+            runCatching { startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) }
         }
         Cpc200Session.ensureRunning("service")
         return START_STICKY

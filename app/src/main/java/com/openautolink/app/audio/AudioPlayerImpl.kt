@@ -29,7 +29,15 @@ import java.util.TimerTask
  * audio_start with actual sample_rate/channels before streaming begins,
  * and the slot is recreated only if the format changes.
  */
-class AudioPlayerImpl(private val audioManager: AudioManager) : AudioPlayer {
+class AudioPlayerImpl(
+    private val audioManager: AudioManager,
+    /**
+     * true (default, upstream behaviour): hold one USAGE_MEDIA focus for the whole session.
+     * false: the caller manages focus per stream (CPC200 backend), so the car's own sources are
+     * only interrupted while the phone is actually producing that kind of audio.
+     */
+    private val holdSessionFocus: Boolean = true,
+) : AudioPlayer {
 
     companion object {
         private const val TAG = "AudioPlayerImpl"
@@ -92,10 +100,12 @@ class AudioPlayerImpl(private val audioManager: AudioManager) : AudioPlayer {
             }
 
             // Request session-level audio focus once
-            focusManager.requestSessionFocus(
-                onLost = { pauseAllActive() },
-                onRegained = { resumeAllPaused() }
-            )
+            if (holdSessionFocus) {
+                focusManager.requestSessionFocus(
+                    onLost = { pauseAllActive() },
+                    onRegained = { resumeAllPaused() }
+                )
+            }
 
             initialized = true
             Log.i(TAG, "Audio player initialized with ${slots.size} purpose slots")
@@ -116,7 +126,7 @@ class AudioPlayerImpl(private val audioManager: AudioManager) : AudioPlayer {
             slots.clear()
             slotFormats.clear()
             explicitStopTimes.clear()
-            focusManager.releaseFocus()
+            if (holdSessionFocus) focusManager.releaseFocus()
             coordinator.reset()
             initialized = false
 

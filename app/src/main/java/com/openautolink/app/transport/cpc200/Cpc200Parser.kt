@@ -181,6 +181,9 @@ sealed class Cpc200Message {
 
     data class Text(val type: Cpc200MessageType, val text: String) : Cpc200Message()
 
+    /** MEDIA_DATA (0x2A): now-playing JSON (subtype 1) or album cover image (subtype 3). */
+    class MediaData(val subtype: Int, val fields: Map<String, String>, val albumCover: ByteArray?) : Cpc200Message()
+
     data class Other(val typeId: Int, val type: Cpc200MessageType, val payloadSize: Int) : Cpc200Message()
 }
 
@@ -208,6 +211,7 @@ object Cpc200Parser {
                 else Cpc200Message.Other(frame.typeId, frame.type, p.size)
             Cpc200MessageType.VIDEO_DATA -> parseVideo(p) ?: Cpc200Message.Other(frame.typeId, frame.type, p.size)
             Cpc200MessageType.AUDIO_DATA -> parseAudio(p) ?: Cpc200Message.Other(frame.typeId, frame.type, p.size)
+            Cpc200MessageType.MEDIA_DATA -> parseMediaData(p) ?: Cpc200Message.Other(frame.typeId, frame.type, p.size)
             Cpc200MessageType.SOFTWARE_VERSION,
             Cpc200MessageType.BLUETOOTH_DEVICE_NAME,
             Cpc200MessageType.WIFI_DEVICE_NAME,
@@ -252,6 +256,88 @@ object Cpc200Parser {
         }
     }
 
+    fun parseMediaData(p: ByteArray): Cpc200Message.MediaData? {
+        if (p.size < 4) return null
+        val subtype = le(p).int
+        return when (subtype) {
+            3 -> Cpc200Message.MediaData(3, emptyMap(), p.copyOfRange(4, p.size))
+            1 -> {
+                val text = String(p, 4, p.size - 4, Charsets.UTF_8).trimEnd('\u0000')
+                Cpc200Message.MediaData(1, FlatJson.parse(text), null)
+            }
+            else -> Cpc200Message.MediaData(subtype, emptyMap(), null)
+        }
+    }
+
     private fun printable(p: ByteArray): String =
         String(p, Charsets.UTF_8).trimEnd('\u0000').filter { it >= ' ' || it == '\n' }.take(200)
+}
+
+/**
+ * Minimal parser for the dongle's flat now-playing JSON ({"MediaSongName":"..","MediaSongDuration":123}).
+ * Values become strings; nested objects/arrays are skipped. Never throws: bad input -> what parsed so far.
+ */
+object FlatJson {
+    fun parse(text: String): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        var i = text.indexOf('{')
+        if (i < 0) return out
+        i++
+        fun ws() { while (i < text.length && text[i].isWhitespace()) i++ }
+        fun str(): String? {
+            if (i >= text.length || text[i] != '"') return null
+            i++
+            val sb = StringBuilder()
+            while (i < text.length) {
+                val c = text[i++]
+                when {
+                    c == '"' -> return sb.toString()
+                    c == '\\' && i < text.length -> {
+                        when (val e = text[i++]) {
+                            'n' -> sb.append('\n'); 't' -> sb.append('\t'); 'r' -> sb.append('\r')
+                            'b' -> sb.append('\b'); 'f' -> sb.append('\u000c')
+                            'u' -> if (i + 4 <= text.length) {
+                                text.substring(i, i + 4).toIntOrNull(16)?.let { sb.append(it.toChar()) }; i += 4
+                            }
+                            else -> sb.append(e)
+                        }
+                    }
+                    else -> sb.append(c)
+                }
+            }
+            return null
+        }
+        fun skipValue() {
+            var depth = 0
+            while (i < text.length) {
+                val c = text[i]
+                if (c == '"') { str(); continue }
+                if (c == '{' || c == '[') depth++
+                if (c == '}' || c == ']') { if (depth == 0) return; depth-- }
+                if (c == ',' && depth == 0) return
+                i++
+            }
+        }
+        while (i < text.length) {
+            ws()
+            if (i >= text.length || text[i] == '}') break
+            if (text[i] == ',') { i++; continue }
+            val key = str() ?: break
+            ws()
+            if (i >= text.length || text[i] != ':') break
+            i++
+            ws()
+            if (i >= text.length) break
+            when (text[i]) {
+                '"' -> str()?.let { out[key] = it }
+                '{', '[' -> skipValue()
+                else -> {
+                    val start = i
+                    while (i < text.length && text[i] != ',' && text[i] != '}') i++
+                    out[key] = text.substring(start, i).trim()
+                }
+            }
+        }
+        return out
+    }
 }

@@ -87,6 +87,16 @@
             <meta-data android:name="distractionOptimized" android:value="true" />
         </activity>
 
+        <!-- AAOS media source: steering-wheel media keys + now-playing. Empty browse tree. -->
+        <service
+            android:name=".audio.cpc200.Cpc200MediaBrowserService"
+            android:exported="true"
+            android:label="OAL CarPlay">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".session.cpc200.Cpc200ConnectionService"
             android:exported="false"

@@ -108,7 +108,54 @@ note any flicker and copy the `[VIDEO]` / `[SURFACE]` lines from that moment.
 Report back: the `[PLUGGED]` line, the `[USB_BUS]` line, the first ~40 lines after
 `[APP] …init`, and anything marked `FAILED`, `retry` or `WATCHDOG`.
 
-## Not in Milestone 1
+## Milestone 2: audio, mic, focus, media keys
 
-Media audio, mic uplink, audio focus (M2). `[AUDIO] not played in M1` lines are expected.
-Wired-first handling, the flicker fixes and the full diagnostics screen are M3.
+| Piece | File | Notes |
+|---|---|---|
+| Stream routing / focus / mic decisions (pure, tested) | `audio/cpc200/Cpc200AudioController.kt` | audioType 1 media, 2 nav, 3 call, 4 Siri; commands 1-13 |
+| Playback | reused `audio/AudioPlayerImpl.kt` (`holdSessionFocus = false`) | 5 per-purpose AudioTracks, ducking, idle stop |
+| Focus | `audio/cpc200/Cpc200AudioEngine.kt` | per stream, with the usage of its AAOS context; permanent media loss pauses the phone |
+| Mic | `audio/cpc200/Cpc200MicCapture.kt` | VOICE_RECOGNITION → MIC → VOICE_COMMUNICATION → CAMCORDER, 240 ms silence probe, 8/16 kHz only, AEC/NS/AGC best effort |
+| Media keys + now playing | `audio/cpc200/Cpc200MediaSession.kt`, `Cpc200MediaBrowserService.kt` | steering-wheel play/pause/next/prev → dongle |
+
+The only upstream change is a new constructor option `holdSessionFocus` (default `true`,
+unchanged behaviour) on `AudioPlayerImpl`.
+
+### Milestone 2 in-car checklist
+
+**G. First run (parked):** Android asks for the microphone once. Tap **Allow**. Expect
+`[MIC] RECORD_AUDIO granted` and `[SERVICE] foreground connectedDevice|mediaPlayback|microphone`.
+
+**H. Music:** play something on the iPhone.
+- `[AUDIO] MEDIA stream 48000Hz 2ch (audioType=1 decodeType=…)`
+- `[FOCUS] MEDIA request -> GRANTED`, and the car's radio/BT source stops
+- `[MEDIA] playback PLAYING`, `[MEDIA] now playing: <song>`
+- Pause on the phone: `[AUDIO] cmd MEDIA_STOP …`, `[FOCUS] MEDIA abandoned`
+
+**I. Steering wheel:** press next / previous / play-pause. Expect `[KEY] media NEXT -> dongle NEXT`
+and the track changes. If nothing is logged, GM is not routing keys to this app: choose
+"OAL CarPlay" once as the media source in the car's media screen and try again.
+
+**J. Navigation prompt over music:** `[AUDIO] NAVIGATION stream 16000Hz 1ch …`,
+`[FOCUS] NAVIGATION request -> GRANTED`, music ducks, then `[AUDIO] cmd NAVI_STOP` and the music comes back up.
+
+**K. Siri (hold the steering-wheel voice button if GM forwards it, or "Hey Siri"):**
+- `[AUDIO] cmd SIRI_START …`
+- `[MIC] VOICE_RECOGNITION delivers audio - using it` (or the next source that has signal)
+- `[MIC] capture started 16000Hz mono decodeType=5 chunk=640B src=…`
+- `[MIC] AEC enabled` / `NS enabled` / `AGC enabled` (or "not available")
+- Red **● MIC** badge top-left while listening; Siri understands you
+- `[AUDIO] cmd SIRI_STOP`, `[MIC] stop (siri ended)`
+- Any `[MIC] WARNING … silent chunks` or `Android is SILENCING` line: **report it**.
+
+**L. Phone call through CarPlay:** `[AUDIO] cmd PHONECALL_START … decodeType=3|5`,
+`[MIC] capture started 8000Hz` or `16000Hz`, `[FOCUS] CALL request -> GRANTED`. The far end hears you.
+If the call audio comes from the car's own Bluetooth phone UI instead (no `PHONECALL_START`),
+the iPhone is also paired to the car's Bluetooth and the car took the call.
+
+**M. Switch the car to FM radio while CarPlay music plays:** `[FOCUS] MEDIA change=LOSS`,
+`[FOCUS] MEDIA lost permanently - pausing the phone`, `[CMD] to dongle PAUSE -> sent`.
+
+## Not yet done (Milestone 3)
+
+Wired-first handling, flicker fixes and the full diagnostics screen.
