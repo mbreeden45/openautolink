@@ -5,8 +5,8 @@
 
   - NO network permissions: everything goes over USB to the dongle. A GM head unit without an
     OnStar data plan blocks any app network use, so this build cannot ask for it.
-  - Every upstream Android Auto / native CarPlay / cluster / voice component is removed, so
-    none of those code paths can start. Their classes still compile (upstream stays mergeable).
+  - Every upstream Android Auto / native CarPlay / cluster component is removed, so none of
+    those code paths can start. (The upstream voice-assistant services are kept; see below.) Their classes still compile (upstream stays mergeable).
   - One launcher activity that also receives USB_DEVICE_ATTACHED for 1314:1520 / 1314:1521.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -57,14 +57,15 @@
         <activity android:name=".transport.usb.UsbAttachedActivity" tools:node="remove" />
         <service android:name=".diagnostics.gm.GmPageObserverService" tools:node="remove" />
         <service android:name=".cluster.OalClusterService" tools:node="remove" />
-        <service android:name=".voice.OalVoiceInteractionService" tools:node="remove" />
-        <service android:name=".voice.OalVoiceInteractionSessionService" tools:node="remove" />
-        <service android:name=".voice.OalRecognitionService" tools:node="remove" />
         <service android:name=".carplay.CarPlaySessionService" tools:node="remove" />
         <service android:name="com.openautolink.carplaylab.usb.OalUsbCarPlayVpnService" tools:node="remove" />
         <service android:name="com.openautolink.carplaylab.telecom.ManagedCarPlayConnectionService" tools:node="remove" />
         <service android:name=".media.OalMediaBrowserService" tools:node="remove" />
         <receiver android:name=".diagnostics.SettingsReceiver" tools:node="remove" />
+
+        <!-- Kept from upstream: OAL's voice-assistant services (only bound after the driver picks
+             "OAL CarPlay" as the car's digital assistant). They hand the steering-wheel voice
+             gesture to Cpc200Session, which asks the iPhone for Siri. -->
 
         <!-- CPC200 dongle backend. -->
         <activity

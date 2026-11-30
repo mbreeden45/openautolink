@@ -175,6 +175,9 @@ private fun DiagnosticsPanel(modifier: Modifier) {
                 FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(name, fontSize = 16.sp) },
                     modifier = Modifier.padding(end = 6.dp))
             }
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            Button(onClick = { com.openautolink.app.voice.AssistantSettingsLauncher.open(ctx) },
+                modifier = Modifier.padding(start = 12.dp)) { Text("Voice button → Siri: car assistant settings", fontSize = 15.sp) }
             FilterChip(selected = previousRun, onClick = { previousRun = !previousRun },
                 label = { Text(if (previousRun) "Previous run" else "This run", fontSize = 16.sp) },
                 modifier = Modifier.padding(start = 12.dp))

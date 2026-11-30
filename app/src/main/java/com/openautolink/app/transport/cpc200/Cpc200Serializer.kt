@@ -117,6 +117,15 @@ object Cpc200Serializer {
         return message(Cpc200MessageType.MULTI_TOUCH, buf.array())
     }
 
+    /**
+     * Day/night for CarPlay's map and UI. Sent two ways because firmwares differ: the
+     * ENABLE/DISABLE_NIGHT_MODE command, and the /tmp/night_mode file (1 = night).
+     */
+    fun nightMode(night: Boolean): List<ByteArray> = listOf(
+        command(if (night) Cpc200Command.ENABLE_NIGHT_MODE else Cpc200Command.DISABLE_NIGHT_MODE),
+        sendInt(Cpc200File.NIGHT_MODE, if (night) 1 else 0),
+    )
+
     /** Mic uplink PCM (used from Milestone 2). audioType 3 = voice input. */
     fun micAudio(pcm: ByteArray, decodeType: Int, audioType: Int = 3): ByteArray =
         message(

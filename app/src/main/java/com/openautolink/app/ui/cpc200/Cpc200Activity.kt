@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -54,6 +55,27 @@ class Cpc200Activity : ComponentActivity() {
         // Re-assert the foreground service (and its microphone type) every time we are visible.
         Cpc200ConnectionService.start(this)
         Cpc200Session.ensureRunning("activity-start")
+    }
+
+    /**
+     * Voice keys delivered to the focused app (some GM builds do, most send them to the assistant;
+     * for those, choose OAL CarPlay as the car's digital assistant). While an iPhone is connected,
+     * the key goes to Siri and is consumed so GM's assistant does not also start.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode in VOICE_KEYS) {
+            if (event.repeatCount == 0) Cpc200Session.log("[KEY] ${KeyEvent.keyCodeToString(event.keyCode)} action=${event.action}")
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                if (Cpc200Session.requestSiri("steering-wheel key")) return true
+            } else if (event.action == KeyEvent.ACTION_DOWN && Cpc200Session.status.value.phone != null) {
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private companion object {
+        val VOICE_KEYS = setOf(KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_VOICE_ASSIST, KeyEvent.KEYCODE_ASSIST)
     }
 
     private fun handleIntent(intent: Intent?) {

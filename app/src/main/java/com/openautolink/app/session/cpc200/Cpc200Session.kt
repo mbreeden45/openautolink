@@ -11,6 +11,8 @@ package com.openautolink.app.session.cpc200
 
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks
+import android.content.res.Configuration
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -40,6 +42,7 @@ import com.openautolink.app.transport.cpc200.usb.Cpc200UsbSelection
 import com.openautolink.app.transport.cpc200.usb.PermissionDecision
 import com.openautolink.app.transport.cpc200.usb.toInfo
 import com.openautolink.app.video.MediaCodecDecoder
+import com.openautolink.app.voice.ProjectionVoiceAssistantRouter
 import com.openautolink.app.video.SeedIdrThresholds
 import com.openautolink.app.video.VideoFrame
 import com.openautolink.app.video.cpc200.Cpc200VideoAdapter
@@ -119,6 +122,8 @@ object Cpc200Session {
     @Volatile private var driver: Cpc200AdapterDriver? = null
     @Volatile private var lastVideoMs = 0L
     @Volatile private var phoneType: Cpc200PhoneType? = null
+    /** Car day/night from AAOS uiMode (driven by the car's light sensor / headlights). */
+    @Volatile private var night: Boolean = false
     private var keyframeIntervalJob: Job? = null
     private var attachJob: Job? = null
     private var lastBusSnapshot: String? = null
@@ -169,6 +174,21 @@ object Cpc200Session {
             onUserPlay = { audio.onUserPlay() },
         )
         startFeedThread()
+        // Night mode: follow the car's uiMode and tell the dongle on every change.
+        night = isNight(appContext.resources.configuration)
+        appContext.registerComponentCallbacks(object : ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: Configuration) {
+                val n = isNight(newConfig)
+                if (n != night) {
+                    night = n
+                    sendNightMode("car switched to ${if (n) "night" else "day"}")
+                }
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() {}
+        })
+        // Steering-wheel voice button -> Siri, once OAL CarPlay is the car's digital assistant.
+        ProjectionVoiceAssistantRouter.install(this) { requestSiri("car assistant gesture") }
         scope.launch { decoder.needsKeyframe.collect { if (it) requestKeyframe("decoder needs keyframe") } }
         // Flicker instrumentation: every phase change (status card shown/hidden) and codec reset.
         scope.launch { status.map { it.phase }.distinctUntilChanged().collect { log("[UI] phase -> $it") } }
@@ -399,6 +419,7 @@ object Cpc200Session {
                         phone = "${m.phoneType.name.lowercase()} ${m.transport}")
                 }
                 if (m.phoneType == Cpc200PhoneType.CARPLAY) startKeyframeInterval()
+                sendNightMode("phone connected")
                 requestKeyframe("phone plugged")
                 supervisor.onHealthy()
             }
@@ -409,7 +430,10 @@ object Cpc200Session {
                 videoAdapter.markDiscontinuity("phone unplugged")
                 _status.update { it.copy(phase = Cpc200Phase.WAITING_PHONE, detail = "iPhone disconnected from the dongle. Waiting for it to reconnect.", phone = null) }
             }
-            is Cpc200Message.Opened -> log("[PROTO] OPEN ack ${m.width}x${m.height}@${m.fps} format=${m.format} packetMax=${m.packetMax} iBox=${m.iBox} phoneMode=${m.phoneMode}")
+            is Cpc200Message.Opened -> {
+                sendNightMode("session start")
+                log("[PROTO] OPEN ack ${m.width}x${m.height}@${m.fps} format=${m.format} packetMax=${m.packetMax} iBox=${m.iBox} phoneMode=${m.phoneMode}")
+            }
             is Cpc200Message.Command -> {
                 log("[CMD] from dongle ${m.command}(${m.id})")
                 audio.onCommand(m.command)
@@ -499,6 +523,40 @@ object Cpc200Session {
         log("[VIDEO] keyframe request ($reason) -> ${if (ok) "sent" else "FAILED"}")
     }
 
+    // ------------------------------------------------------------------ night mode + Siri
+
+    private fun isNight(c: Configuration): Boolean =
+        (c.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    private fun sendNightMode(reason: String) {
+        val d = driver ?: return
+        val n = night
+        val ok = Cpc200Serializer.nightMode(n).all { d.send(it) }
+        log("[NIGHT] ${if (n) "night" else "day"} ($reason) -> ${if (ok) "sent" else "FAILED"}")
+    }
+
+    /** Ask the iPhone for Siri (COMMAND SIRI). Returns false when no phone is connected. */
+    fun requestSiri(source: String): Boolean {
+        val d = driver
+        if (d == null || phoneType == null) {
+            log("[VOICE] Siri request from $source ignored: no iPhone connected")
+            return false
+        }
+        val ok = d.sendCommand(Cpc200Command.SIRI)
+        log("[VOICE] Siri request from $source -> ${if (ok) "sent" else "FAILED"}")
+        return ok
+    }
+
+    /** Which app the car uses as its digital assistant (best effort; may be unreadable). */
+    fun assistantStatus(): String = runCatching {
+        val v = android.provider.Settings.Secure.getString(appContext.contentResolver, "voice_interaction_service")
+        when {
+            v.isNullOrEmpty() -> "unknown"
+            v.startsWith(appContext.packageName + "/") -> "OAL CarPlay"
+            else -> v.substringBefore('/')
+        }
+    }.getOrDefault("unknown")
+
     // ------------------------------------------------------------------ diagnostics
 
     private var timelineJob: Job? = null
@@ -557,6 +615,8 @@ object Cpc200Session {
                 audio.underruns.takeIf { it.isNotEmpty() }?.let { add("Underruns" to it.entries.joinToString { (k, v) -> "$k=$v" }) }
             }
             add("Media" to if (Cpc200MediaSession.playing) "playing" else "paused")
+            add("Night mode" to if (night) "night" else "day")
+            add("Car assistant" to assistantStatus())
             add("Retries" to supervisor.attemptCount.toString())
         }
     }

@@ -258,4 +258,15 @@ class Cpc200ProtocolTest {
         val o = Cpc200Parser.parse(Cpc200RawFrame(0x77, ByteArray(3))) as Cpc200Message.Other
         assertEquals(Cpc200MessageType.UNKNOWN, o.type)
     }
+
+    @Test
+    fun nightModeSendsCommandAndFile() {
+        val night = Cpc200Serializer.nightMode(true).map { roundTrip(it) }
+        assertEquals(Cpc200MessageType.COMMAND, night[0].type)
+        assertEquals(Cpc200Command.ENABLE_NIGHT_MODE.id, le(night[0].payload).int)
+        val f = le(night[1].payload); val nl = f.int; val name = ByteArray(nl).also { f.get(it) }
+        assertEquals("/tmp/night_mode\u0000", String(name, Charsets.US_ASCII))
+        assertEquals(4, f.int); assertEquals(1, f.int)
+        assertEquals(Cpc200Command.DISABLE_NIGHT_MODE.id, le(roundTrip(Cpc200Serializer.nightMode(false)[0]).payload).int)
+    }
 }

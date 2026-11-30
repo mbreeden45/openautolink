@@ -203,3 +203,29 @@ last drive's lines are there.
 
 **Q. Wired (only if the dongle has a phone port):** plug the iPhone into the dongle with a cable,
 restart the car, and photograph the `[PLUGGED]` line.
+
+## After Milestone 3: night mode, Siri button, full upstream tests
+
+- **Night mode.** The app follows the car's day/night setting (AAOS `uiMode`, driven by the car's
+  light sensor or headlights). It sends the dongle `ENABLE_NIGHT_MODE` / `DISABLE_NIGHT_MODE`, and
+  also writes `/tmp/night_mode`, at session start, when the phone connects, and on every change.
+  Log: `[NIGHT] night (car switched to night) -> sent`.
+- **Steering-wheel voice button → Siri.** GM sends this button to the car's digital assistant. This
+  build keeps upstream OAL's assistant services. Once you choose **OAL CarPlay** as the car's digital
+  assistant, the button sends `COMMAND SIRI` to the dongle while an iPhone is connected. Builds that
+  deliver the key straight to the app (`KEYCODE_SEARCH` / `VOICE_ASSIST` / `ASSIST`) are handled too.
+  Logs: `[VOICE] Siri request from … -> sent`, `[KEY] …`.
+  The **Voice button → Siri** button on the diagnostics screen opens the car's assistant chooser.
+  The diagnostics screen also shows **Car assistant** (may read "unknown" if GM hides the setting).
+- **CI** now also runs upstream OAL's full `:app:testDebugUnitTest` suite (job `upstream-unit-tests`).
+
+### Checklist
+
+**R. Night mode:** at dusk or in a garage (or switch the headlights on if the car ties day/night to
+them), expect `[NIGHT] night … -> sent` and CarPlay turns dark; the reverse in daylight.
+
+**S. Siri button:**
+1. Open **Diagnostics** → tap **Voice button → Siri: car assistant settings** → choose **OAL CarPlay** (one time).
+2. With CarPlay on screen, press the steering-wheel voice button: expect `[VOICE] Siri request from car assistant gesture -> sent`,
+   then `[AUDIO] cmd SIRI_START` and the mic badge.
+3. With no iPhone connected, the press does nothing (logged as "no iPhone connected").
