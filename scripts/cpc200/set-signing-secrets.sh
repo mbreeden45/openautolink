@@ -15,9 +15,23 @@ gh auth status >/dev/null 2>&1 || gh auth login
 
 [ $# -ge 1 ] || { sed -n '2,8p' "$0"; exit 1; }
 
-read -r -p "Key alias [upload]: " ALIAS; ALIAS="${ALIAS:-upload}"
-read -r -s -p "Keystore password (also used as the key password): " PW; echo
+read -r -s -p "Keystore password (typing is hidden; press Enter when done): " PW; echo
 [ -n "$PW" ] || { echo "Empty password"; exit 1; }
+
+ALIAS=""
+if [ "$1" != "--new" ] && [ -f "$1" ] && command -v keytool >/dev/null; then
+  # Find the alias automatically when the keystore holds exactly one key.
+  ALIASES=$(keytool -list -v -keystore "$1" -storepass "$PW" 2>/dev/null | sed -n 's/^Alias name: //p' || true)
+  if [ -z "$ALIASES" ]; then
+    echo "That password does not open $1 - nothing was uploaded. Run the script again."; exit 1
+  fi
+  if [ "$(printf '%s\n' "$ALIASES" | wc -l | tr -d ' ')" = "1" ]; then
+    ALIAS="$ALIASES"; echo "Found key alias: $ALIAS"
+  else
+    echo "This keystore has several keys:"; printf '  %s\n' $ALIASES
+  fi
+fi
+if [ -z "$ALIAS" ]; then read -r -p "Key alias [upload]: " ALIAS; ALIAS="${ALIAS:-upload}"; fi
 
 if [ "$1" = "--new" ]; then
   command -v keytool >/dev/null || { echo "keytool not found (install a JDK)"; exit 1; }
