@@ -9,6 +9,9 @@ plugins {
     alias(libs.plugins.protobuf)
 }
 
+/** Permanent Play Console id of the CPC200 dongle build. Never change it. */
+val CPC200_APPLICATION_ID = "com.mbreeden.oalcarplay"
+
 val oalBuilderUnsigned = providers.gradleProperty("oalBuilderUnsigned").orNull == "true"
 
 // Explicit owner-authorized internal builds only. Never copy credentials into source/generated dirs.
@@ -48,6 +51,8 @@ android {
         // Explicit lab opt-in; never infer a safety feature from a tablet/AA override.
         buildConfigField("boolean", "CARPLAY_DRIVING_RESTRICTIONS",
             (providers.gradleProperty("oalCarPlayDrivingRestrictions").orNull == "true").toString())
+        // Fork: Carlinkit CPC200 dongle backend; true only in the `cpc200` build type.
+        buildConfigField("boolean", "CPC200_BACKEND", "false")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -91,6 +96,20 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        // Fork: Carlinkit CPC200-CCPA dongle backend (see docs/cpc200/README.md).
+        // A build type, not a flavor, so every upstream task name stays unchanged.
+        // Build: ./gradlew :app:bundleCpc200  -> app/build/outputs/bundle/cpc200/
+        // Signed only when secrets/upload-key.jks exists (CI decodes it from a secret).
+        create("cpc200") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "CPC200_BACKEND", "true")
+            signingConfig = if (rootProject.file("secrets/upload-key.jks").exists() && !oalBuilderUnsigned) {
+                signingConfigs.getByName("release")
+            } else {
+                null
+            }
         }
     }
 
@@ -136,6 +155,10 @@ android {
 androidComponents {
     onVariants(selector().all()) {
         it.packaging.resources.excludes.add("META-INF/versions/9/OSGI-INF/MANIFEST.MF")
+    }
+    // Fork: the CPC200 Play app has its own permanent applicationId. Never change it.
+    onVariants(selector().withBuildType("cpc200")) {
+        it.applicationId.set(CPC200_APPLICATION_ID)
     }
 }
 

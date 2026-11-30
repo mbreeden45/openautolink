@@ -14,6 +14,7 @@ Each is used under its own license.
 | OpenSSL | https://www.openssl.org/ | Apache-2.0 (OpenSSL 3.x) |
 | Protocol Buffers (protobuf) | https://github.com/protocolbuffers/protobuf | BSD-3-Clause |
 | Abseil | https://github.com/abseil/abseil-cpp | Apache-2.0 |
+| carlink_native (CPC200-CCPA protocol, heartbeat-first driver, connection supervisor, USB/touch handling; ported into `app/src/main/java/com/openautolink/app/**/cpc200/`) | https://github.com/mbreeden45/carlink_native (from https://github.com/lvalen91/Carlink_native and https://github.com/MotoInsight/Carlink_native) | MIT |
 
 ## Android / Kotlin runtime dependencies
 

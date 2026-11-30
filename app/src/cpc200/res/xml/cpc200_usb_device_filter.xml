@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Carlinkit CPC200-CCPA only (VID 0x1314 = 4884). PID 0x1520 = 5408, 0x1521 = 5409. -->
+<resources>
+    <usb-device vendor-id="4884" product-id="5408" />
+    <usb-device vendor-id="4884" product-id="5409" />
+</resources>

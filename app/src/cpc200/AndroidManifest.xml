@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Manifest overlay for the `cpc200` build type (Carlinkit CPC200-CCPA dongle backend).
+  Merged on top of app/src/main/AndroidManifest.xml.
+
+  - NO network permissions: everything goes over USB to the dongle. A GM head unit without an
+    OnStar data plan blocks any app network use, so this build cannot ask for it.
+  - Every upstream Android Auto / native CarPlay / cluster / voice component is removed, so
+    none of those code paths can start. Their classes still compile (upstream stays mergeable).
+  - One launcher activity that also receives USB_DEVICE_ATTACHED for 1314:1520 / 1314:1521.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Network: none. Removing also strips copies merged in from libraries. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" tools:node="remove" />
+    <!-- Not used by this backend. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" tools:node="remove" />
+    <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" tools:node="remove" />
+    <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" tools:node="remove" />
+    <uses-permission android:name="android.car.permission.CAR_SPEED" tools:node="remove" />
+    <uses-permission android:name="android.car.permission.CAR_ENERGY" tools:node="remove" />
+    <uses-permission android:name="android.car.permission.CAR_POWERTRAIN" tools:node="remove" />
+    <uses-permission android:name="android.car.permission.CAR_EXTERIOR_ENVIRONMENT" tools:node="remove" />
+    <uses-permission android:name="android.car.permission.CAR_INFO" tools:node="remove" />
+    <uses-permission android:name="android.car.permission.CAR_ENERGY_PORTS" tools:node="remove" />
+    <uses-permission android:name="android.car.permission.READ_CAR_DISPLAY_UNITS" tools:node="remove" />
+    <uses-permission android:name="android.car.permission.CAR_MILEAGE" tools:node="remove" />
+    <uses-permission android:name="android.car.permission.CAR_TIRES" tools:node="remove" />
+    <uses-permission android:name="android.car.permission.CAR_DYNAMICS_STATE" tools:node="remove" />
+
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" tools:replace="android:required" />
+
+    <application
+        android:name=".Cpc200Application"
+        android:label="OAL CarPlay"
+        tools:replace="android:name,android:label">
+
+        <!-- Upstream entry points: removed in this build. -->
+        <activity android:name=".MainActivity" tools:node="remove" />
+        <activity android:name=".ui.settings.LiveGridWindowActivity" tools:node="remove" />
+        <activity android:name=".cluster.ClusterDirectVideoActivity" tools:node="remove" />
+        <activity android:name=".secondary.SecondaryProjectionActivity" tools:node="remove" />
+        <activity android:name=".cluster.ClusterMapLaunchActivity" tools:node="remove" />
+        <activity android:name="androidx.car.app.activity.CarAppActivity" tools:node="remove" />
+        <activity android:name=".transport.usb.UsbAttachedActivity" tools:node="remove" />
+        <service android:name=".diagnostics.gm.GmPageObserverService" tools:node="remove" />
+        <service android:name=".cluster.OalClusterService" tools:node="remove" />
+        <service android:name=".voice.OalVoiceInteractionService" tools:node="remove" />
+        <service android:name=".voice.OalVoiceInteractionSessionService" tools:node="remove" />
+        <service android:name=".voice.OalRecognitionService" tools:node="remove" />
+        <service android:name=".carplay.CarPlaySessionService" tools:node="remove" />
+        <service android:name="com.openautolink.carplaylab.usb.OalUsbCarPlayVpnService" tools:node="remove" />
+        <service android:name="com.openautolink.carplaylab.telecom.ManagedCarPlayConnectionService" tools:node="remove" />
+        <service android:name=".media.OalMediaBrowserService" tools:node="remove" />
+        <receiver android:name=".diagnostics.SettingsReceiver" tools:node="remove" />
+
+        <!-- CPC200 dongle backend. -->
+        <activity
+            android:name=".ui.cpc200.Cpc200Activity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection|navigation|touchscreen"
+            android:theme="@style/Theme.OpenAutoLink">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/cpc200_usb_device_filter" />
+            <meta-data android:name="distractionOptimized" android:value="true" />
+        </activity>
+
+        <service
+            android:name=".session.cpc200.Cpc200ConnectionService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|microphone|mediaPlayback" />
+    </application>
+</manifest>
