@@ -12,6 +12,15 @@ name: CPC200 dongle build
 
 on:
   workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: 'Optional: commit/branch for the upstream-unit-tests job (e.g. the upstream base) to compare failures'
+        required: false
+        default: ''
+      test_filter:
+        description: 'Optional: Gradle --tests filter for the upstream-unit-tests job'
+        required: false
+        default: ''
   push:
     branches: [main, 'claude/carlinkit-**', 'cpc200/**']
     paths:
@@ -168,9 +177,11 @@ jobs:
     timeout-minutes: 90
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      TEST_FILTER: ${{ inputs.test_filter }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.upstream_ref || github.sha }}
           submodules: true
           persist-credentials: false
 
@@ -208,7 +219,10 @@ jobs:
       - name: Full app unit tests (upstream + CPC200)
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --no-daemon \
+          FILTER=()
+          if [ -n "$TEST_FILTER" ]; then FILTER=(--tests "$TEST_FILTER"); fi
+          echo "Testing $(git rev-parse --short HEAD) filter='${TEST_FILTER:-all}'"
+          ./gradlew :app:testDebugUnitTest "${FILTER[@]}" --no-daemon \
             --init-script .github/workflows/ci-test-memory.gradle --max-workers=1 \
             -Pkotlin.compiler.execution.strategy=in-process \
             '-Dorg.gradle.jvmargs=-Xmx1536m -XX:ActiveProcessorCount=2'
