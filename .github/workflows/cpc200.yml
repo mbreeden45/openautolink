@@ -21,6 +21,18 @@ on:
         description: 'Optional: Gradle --tests filter for the upstream-unit-tests job'
         required: false
         default: ''
+      play_track:
+        description: 'Upload the signed AAB to this Play track (internal/alpha/beta). Empty = no upload.'
+        required: false
+        default: ''
+      play_status:
+        description: 'Release status: completed, or draft (required until the app has passed its first review)'
+        required: false
+        default: 'completed'
+      release_notes:
+        description: 'Optional release notes shown to testers'
+        required: false
+        default: ''
   push:
     branches: [main, 'claude/carlinkit-**', 'cpc200/**']
     paths:
@@ -159,6 +171,21 @@ jobs:
           SUFFIX=$([ "$SIGNED" = true ] && echo signed || echo UNSIGNED)
           cp app/build/outputs/bundle/cpc200/app-cpc200.aab "out/oal-carplay-${VERSION_NAME}-vc${VERSION_CODE}-${SUFFIX}.aab"
           ls -l out
+
+      # Only on a manual run with play_track set. Uses a service account that can release to
+      # testing tracks of this one app; its JSON key is the PLAY_SERVICE_ACCOUNT_JSON secret.
+      - name: Upload to Google Play
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.play_track != '' }}
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_TRACK: ${{ inputs.play_track }}
+          PLAY_STATUS: ${{ inputs.play_status }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          if [ "$SIGNED" != true ]; then echo "::error::AAB is unsigned; Play would reject it"; exit 1; fi
+          python3 -m pip install --quiet 'google-auth==2.36.0' 'requests==2.32.3'
+          python3 .github/workflows/play_upload.py com.mbreeden.oalcarplay out/*.aab \
+            "$PLAY_TRACK" "${PLAY_STATUS:-completed}" "$VERSION_NAME" "$RELEASE_NOTES"
 
       - name: Upload AAB
         uses: actions/upload-artifact@v4
