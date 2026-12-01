@@ -9,8 +9,8 @@ plugins {
     alias(libs.plugins.protobuf)
 }
 
-/** Permanent Play Console id of the CPC200 dongle build. Never change it. */
-val CPC200_APPLICATION_ID = "com.mbreeden.oalcarplay"
+/** Permanent Play Console id of the CPC200 dongle build (matches the Play app). Never change it. */
+val CPC200_APPLICATION_ID = "com.carplay.myapp"
 
 val oalBuilderUnsigned = providers.gradleProperty("oalBuilderUnsigned").orNull == "true"
 

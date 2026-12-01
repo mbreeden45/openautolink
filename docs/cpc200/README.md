@@ -7,7 +7,7 @@ Auto or native CarPlay code.
 
 ```
 iPhone ──(dongle's own Bluetooth/Wi-Fi, or wired if the dongle supports it)──▶ CPC200
-CPC200 ──USB bulk: 16-byte frames, magic 0x55aa55aa──▶ OAL (com.mbreeden.oalcarplay)
+CPC200 ──USB bulk: 16-byte frames, magic 0x55aa55aa──▶ OAL (com.carplay.myapp)
    VIDEO_DATA: 20-byte header + H.264 ─▶ Cpc200VideoAdapter ─▶ OAL MediaCodecDecoder ─▶ SurfaceView
    touch ◀── MULTI_TOUCH ◀── SurfaceView (aspect-locked, letterboxed)
    heartbeat every 2 s, started before any other byte
@@ -18,7 +18,7 @@ CPC200 ──USB bulk: 16-byte frames, magic 0x55aa55aa──▶ OAL (com.mbreed
 | | |
 |---|---|
 | Build type | `cpc200`. It is a build type, not a flavor, so every upstream Gradle task keeps its name. |
-| applicationId | `com.mbreeden.oalcarplay` (permanent; set in `app/build.gradle.kts`) |
+| applicationId | `com.carplay.myapp` (permanent; set in `app/build.gradle.kts`) |
 | AAB | `./gradlew :app:bundleCpc200` → `app/build/outputs/bundle/cpc200/app-cpc200.aab` |
 | CI | `.github/workflows/cpc200.yml`: CPC200 unit tests, the AAB, and a merged-manifest check (no network permissions, right id) |
 | Signing | Set `UPLOAD_KEYSTORE_BASE64` + `UPLOAD_KEY_PASSWORD` (and optionally `UPLOAD_KEY_ALIAS`) in repo secrets. Without them CI produces an **unsigned** AAB that Play will not accept. |

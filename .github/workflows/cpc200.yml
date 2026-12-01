@@ -1,7 +1,7 @@
 name: CPC200 dongle build
 
 # Fork-only: unit tests for the Carlinkit CPC200 backend and the Play AAB
-# (applicationId com.mbreeden.oalcarplay, build type `cpc200`).
+# (applicationId com.carplay.myapp, build type `cpc200`).
 #
 # Signing is optional. If these repository secrets exist the AAB is signed with
 # your upload key and can go straight to Play Internal Testing:
@@ -159,11 +159,11 @@ jobs:
             if grep -E 'android.permission.(INTERNET|ACCESS_NETWORK_STATE|CHANGE_NETWORK_STATE|ACCESS_WIFI_STATE|CHANGE_WIFI_STATE)"' "$m"; then
               echo "::error::network permission present in $m"; exit 1
             fi
-            grep -q 'package="com.mbreeden.oalcarplay"' "$m" || { echo "::error::wrong applicationId in $m"; exit 1; }
+            grep -q 'package="com.carplay.myapp"' "$m" || { echo "::error::wrong applicationId in $m"; exit 1; }
             grep -q 'Cpc200Activity' "$m" || { echo "::error::Cpc200Activity missing in $m"; exit 1; }
             if grep -q 'com.openautolink.app.MainActivity' "$m"; then echo "::error::upstream MainActivity still present in $m"; exit 1; fi
           done
-          echo "Manifest OK: no network permissions, com.mbreeden.oalcarplay, CPC200 activity only."
+          echo "Manifest OK: no network permissions, com.carplay.myapp, CPC200 activity only."
 
       - name: Rename AAB
         run: |
@@ -184,7 +184,7 @@ jobs:
         run: |
           if [ "$SIGNED" != true ]; then echo "::error::AAB is unsigned; Play would reject it"; exit 1; fi
           python3 -m pip install --quiet 'google-auth==2.36.0' 'requests==2.32.3'
-          python3 .github/workflows/play_upload.py com.mbreeden.oalcarplay out/*.aab \
+          python3 .github/workflows/play_upload.py com.carplay.myapp out/*.aab \
             "$PLAY_TRACK" "${PLAY_STATUS:-completed}" "$VERSION_NAME" "$RELEASE_NOTES"
 
       - name: Upload AAB
