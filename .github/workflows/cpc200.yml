@@ -22,7 +22,7 @@ on:
         required: false
         default: ''
       play_track:
-        description: 'Upload the signed AAB to this Play track (internal/alpha/beta). Empty = no upload.'
+        description: 'Upload the signed AAB to this Play track. Car-only app: use automotive:internal. Empty = no upload.'
         required: false
         default: ''
       play_status:

@@ -5,7 +5,9 @@ Credentials come from the PLAY_SERVICE_ACCOUNT_JSON environment variable (a repo
 secret); they are never written to disk or printed.
 
 usage: play_upload.py PACKAGE AAB TRACK STATUS RELEASE_NAME [NOTES]
-  TRACK   internal | alpha | beta | production
+  TRACK   automotive:internal (this app requires android.hardware.type.automotive, so Play only
+          accepts it on the Android Automotive OS form-factor tracks: automotive:internal,
+          automotive:alpha, automotive:beta, automotive:production)
   STATUS  completed | draft   (an app that has never been reviewed only accepts draft)
 """
 import json
