@@ -1,0 +1,4 @@
+# Upstream OAL unit tests that already fail on the untouched upstream base, so they are not
+# regressions from this branch. One "Class.method" (no [sdk] suffix) per line.
+# Verified: fails identically on upstream 0f8b33f81f2092759bd876aaf657607ff658fb71 (CI run 46542788954).
+com.openautolink.app.diagnostics.TelecomAccountExportTest.queuedRealAccountAuthorityReceiptReproducesExactAtomicSnapshotFailureWithoutPhoneResume

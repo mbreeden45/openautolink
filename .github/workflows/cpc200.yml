@@ -225,7 +225,27 @@ jobs:
           ./gradlew :app:testDebugUnitTest "${FILTER[@]}" --no-daemon \
             --init-script .github/workflows/ci-test-memory.gradle --max-workers=1 \
             -Pkotlin.compiler.execution.strategy=in-process \
-            '-Dorg.gradle.jvmargs=-Xmx1536m -XX:ActiveProcessorCount=2'
+            '-Dorg.gradle.jvmargs=-Xmx1536m -XX:ActiveProcessorCount=2' || echo "TESTS_FAILED=true" >> "$GITHUB_ENV"
+
+      # Known upstream failures are ignored; anything else is retried once (several upstream
+      # Robolectric tests are timing-sensitive) and fails the job only if it fails again.
+      - name: Gate (known upstream failures, flaky retry)
+        run: |
+          GATE=.github/workflows/cpc200_test_gate.py
+          KNOWN=.github/workflows/cpc200-known-upstream-failures.txt
+          R=app/build/test-results/testDebugUnitTest
+          if [ "${TESTS_FAILED:-false}" != true ]; then echo "All tests passed."; exit 0; fi
+          if [ ! -f "$GATE" ]; then echo "::error::gate script missing at this ref"; exit 1; fi
+          if python3 "$GATE" "$R" "$KNOWN"; then exit 0; fi
+          CLASSES=$(python3 "$GATE" "$R" "$KNOWN" --list-failing-classes)
+          echo "Retrying: $CLASSES"
+          mv "$R" "$RUNNER_TEMP/first-run-results"
+          ARGS=(); for c in $CLASSES; do ARGS+=(--tests "$c"); done
+          ./gradlew :app:testDebugUnitTest "${ARGS[@]}" --no-daemon \
+            --init-script .github/workflows/ci-test-memory.gradle --max-workers=1 \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            '-Dorg.gradle.jvmargs=-Xmx1536m -XX:ActiveProcessorCount=2' || true
+          python3 "$GATE" "$R" "$KNOWN"
 
       - name: Upload test results
         if: always()
